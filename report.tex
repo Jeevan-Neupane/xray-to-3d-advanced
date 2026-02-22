@@ -1,0 +1,963 @@
+\documentclass[12pt, a4paper]{article}
+
+% ==================== PACKAGES ====================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, fit, calc}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{tocloft}
+\usepackage{setspace}
+
+% ==================== PAGE STYLE ====================
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small X-Ray to 3D Bone Reconstruction}
+\fancyhead[R]{\small \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    urlcolor=blue!60!black,
+    citecolor=green!50!black
+}
+
+\setstretch{1.15}
+
+% ==================== TITLE ====================
+\title{
+    \vspace{-1cm}
+    \textbf{\LARGE X-Ray to 3D Bone Reconstruction}\\[0.5em]
+    \large A Comprehensive Codebase Report\\[0.3em]
+    \normalsize Deep Learning Pipeline for Reconstructing 3D Bone Volumes\\
+    from Orthogonal 2D X-Ray Images
+}
+\author{Project Documentation}
+\date{February 2026}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+% ==================== ABSTRACT ====================
+\begin{abstract}
+This report provides a detailed, plain-language explanation of a deep learning project that reconstructs three-dimensional (3D) bone structures from two-dimensional (2D) X-ray images. The project implements two neural network architectures---\textbf{SwinX2S} and \textbf{TransVert}---and supports multiple anatomical datasets including femur, hip, rib, vertebrae, and pelvic bones. The report covers every component of the codebase: configuration management, data loading, model architectures, loss functions, training procedures, evaluation metrics, visualization tools, and all third-party libraries used. Suggestions for improvement are also provided.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ============================================================
+% SECTION 1: INTRODUCTION
+% ============================================================
+\section{Introduction}
+
+\subsection{What is This Project About?}
+
+In medical imaging, doctors often use X-ray images to diagnose bone-related conditions. X-rays are flat, two-dimensional pictures. However, bones are three-dimensional objects. To get a full 3D picture of a bone, doctors typically need a CT scan (Computed Tomography), which is expensive, time-consuming, and exposes the patient to higher radiation.
+
+This project aims to solve that problem by using \textbf{artificial intelligence} (specifically deep learning) to \textit{predict} and \textit{reconstruct} the full 3D shape of a bone from just two ordinary X-ray images taken from two different angles (called \textbf{orthogonal views}---typically front-to-back and side views).
+
+\subsection{Why is This Important?}
+
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Reduced cost:} X-rays are far cheaper than CT scans.
+    \item \textbf{Lower radiation:} Patients receive significantly less radiation exposure.
+    \item \textbf{Faster diagnosis:} Quick 3D reconstruction aids surgical planning without waiting for CT scheduling.
+    \item \textbf{Accessibility:} X-ray machines are available in almost every hospital, unlike CT scanners.
+\end{itemize}
+
+\subsection{High-Level Workflow}
+
+The overall workflow of the system is as follows:
+
+\begin{enumerate}[leftmargin=2em]
+    \item \textbf{Input:} Two X-ray images of the same bone taken from orthogonal (perpendicular) viewing angles.
+    \item \textbf{Processing:} A deep neural network encodes both images, fuses information from both views, and decodes the combined understanding into a 3D volume.
+    \item \textbf{Output:} A 3D volumetric representation of the bone, similar to what a CT scan would produce.
+\end{enumerate}
+
+% ============================================================
+% SECTION 2: PROJECT STRUCTURE
+% ============================================================
+\section{Project Structure Overview}
+
+The project is organized into a clean, modular directory structure. Each folder has a specific purpose:
+
+\begin{table}[H]
+\centering
+\caption{Project Directory Structure}
+\begin{tabular}{>{\ttfamily}l p{9cm}}
+\toprule
+\normalfont\textbf{Path} & \textbf{Purpose} \\
+\midrule
+train.py & Main entry point for training models \\
+requirements.txt & Lists all required Python libraries \\
+configs/ & Configuration files and argument parser \\
+models/ & Neural network model definitions \\
+models/swinX2S/ & Sub-modules for the SwinX2S architecture \\
+utils/ & Utility functions (dataset, losses, metrics, etc.) \\
+datasets/ & Training and testing data organized by anatomy \\
+notebooks/ & Jupyter notebooks for experimentation \\
+scripts/ & Batch scripts for launching training runs \\
+test/ & Test scripts for verifying model correctness \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================
+% SECTION 3: LIBRARIES
+% ============================================================
+\section{Third-Party Libraries Explained}
+
+This section describes every external library used by the project, what it does, and why it is needed.
+
+\subsection{PyTorch (\texttt{torch}, \texttt{torchvision})}
+
+PyTorch is the core deep learning framework used throughout the project. It provides:
+
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Tensors:} Multi-dimensional arrays (like NumPy arrays) that can run on GPUs for fast computation.
+    \item \textbf{Automatic Differentiation:} Automatically computes gradients needed for training neural networks via backpropagation.
+    \item \textbf{Neural Network Modules:} Pre-built building blocks such as convolutional layers, linear layers, activation functions, and loss functions.
+    \item \textbf{Data Loading:} The \texttt{DataLoader} class efficiently loads batches of data, with support for parallel loading using multiple CPU workers.
+    \item \textbf{Optimizers:} Algorithms like Adam that adjust model weights to minimize the loss function.
+    \item \textbf{Mixed Precision Training:} The \texttt{torch.amp} module enables training with half-precision (16-bit) floating-point numbers on GPUs, which uses less memory and trains faster without significant accuracy loss.
+\end{itemize}
+
+\texttt{torchvision} is a companion library that provides image transformation utilities used for preprocessing X-ray images (e.g., resizing, converting to grayscale, converting to tensors).
+
+\subsection{MONAI (\texttt{monai})}
+
+MONAI (Medical Open Network for Artificial Intelligence) is a specialized deep learning framework built on top of PyTorch specifically for medical imaging. In this project, it is used for:
+
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{UNet Building Blocks:} The project uses MONAI's \texttt{UnetBasicBlock}, \texttt{UnetResBlock}, and \texttt{get\_conv\_layer} functions to construct the encoder and decoder blocks in the SwinX2S architecture. These provide properly normalized and residual-connected 3D convolutional blocks.
+    \item MONAI handles the complexity of 3D medical image operations (like 3D convolutions and transposed convolutions) with well-tested, optimized implementations.
+\end{itemize}
+
+\subsection{NiBabel (\texttt{nibabel})}
+
+NiBabel is a library for reading and writing neuroimaging file formats. In this project, it reads \textbf{NIfTI files} (\texttt{.nii.gz}), which is the standard format for storing 3D medical volumes such as CT scans. Each NIfTI file contains a 3D array of voxel (volumetric pixel) intensity values representing the bone density at each point in space.
+
+\subsection{timm (\texttt{timm})}
+
+The \texttt{timm} library (PyTorch Image Models) is a large collection of pre-trained image models and useful utility functions. In this project, it is used for:
+
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{DropPath:} A regularization technique (also called Stochastic Depth) that randomly drops entire residual branches during training to prevent overfitting.
+    \item \textbf{to\_2tuple:} A utility that converts a single value into a pair (e.g., \texttt{8} becomes \texttt{(8, 8)}), simplifying parameter handling.
+    \item \textbf{trunc\_normal\_:} Initializes neural network weight parameters using a truncated normal distribution, which helps with stable and effective training.
+\end{itemize}
+
+\subsection{Weights \& Biases (\texttt{wandb})}
+
+Weights \& Biases (W\&B) is an experiment tracking platform. During training, the system logs:
+
+\begin{itemize}[leftmargin=2em]
+    \item Training loss at each batch and epoch.
+    \item Validation loss and Dice score at each epoch.
+    \item Learning rate changes over time.
+    \item Model configuration and hyperparameters.
+\end{itemize}
+
+This allows the researcher to visualize training curves, compare different experiments, and monitor training progress remotely through a web dashboard. It can be disabled via the \texttt{--no\_wandb} flag.
+
+\subsection{tqdm}
+
+\texttt{tqdm} is a lightweight library that displays progress bars in the terminal. During training, it shows a progress bar for each epoch so the user can see how many batches have been processed, the current loss value, and the estimated time remaining.
+
+\subsection{NumPy (\texttt{numpy})}
+
+NumPy is the foundational library for numerical computing in Python. It provides efficient multi-dimensional array operations. In this project, it is used for:
+
+\begin{itemize}[leftmargin=2em]
+    \item Processing raw CT volume data loaded from NIfTI files.
+    \item Normalization (min-max scaling) of volume intensities.
+    \item Creating coordinate grids for 3D visualization.
+\end{itemize}
+
+\subsection{SciPy (\texttt{scipy})}
+
+SciPy extends NumPy with advanced scientific computing functions. While listed as a dependency, it is primarily available for potential use in advanced morphological operations, spatial transformations, or signal processing on medical images.
+
+\subsection{Pillow (\texttt{Pillow} / \texttt{PIL})}
+
+Pillow is a Python imaging library used to load and manipulate 2D images. In this project, it reads the X-ray PNG images from disk and converts them to grayscale format before they are transformed into PyTorch tensors for the neural network.
+
+\subsection{Matplotlib (\texttt{matplotlib})}
+
+Matplotlib is a widely used plotting library. Although present as a dependency, the project primarily uses Plotly for 3D visualization. Matplotlib remains available for creating 2D plots, image grids, and other standard data visualizations if needed.
+
+\subsection{Plotly (\texttt{plotly})}
+
+Plotly is an interactive visualization library used for rendering 3D bone reconstructions. The project uses Plotly's \texttt{Isosurface} traces to create interactive 3D visualizations where:
+
+\begin{itemize}[leftmargin=2em]
+    \item Predicted 3D bone volumes can be explored by rotating, zooming, and panning.
+    \item Side-by-side comparisons between predicted volumes and real CT scans are displayed.
+    \item Isosurface rendering extracts the surface of the bone from the 3D volume at a chosen intensity threshold.
+\end{itemize}
+
+% ============================================================
+% SECTION 4: CONFIGURATION SYSTEM
+% ============================================================
+\section{Configuration System}
+
+The project uses a class-based configuration system that makes it easy to manage different combinations of models and datasets.
+
+\subsection{Base Configuration}
+
+The \texttt{BaseConfig} class defines default values shared across all experiments:
+
+\begin{table}[H]
+\centering
+\caption{Base Configuration Parameters}
+\begin{tabular}{l l p{7cm}}
+\toprule
+\textbf{Parameter} & \textbf{Default} & \textbf{Meaning} \\
+\midrule
+BATCH\_SIZE & 1 & Number of samples processed together in one training step \\
+NUM\_EPOCHS & 20 & Total number of complete passes through the training data \\
+LEARNING\_RATE & $1 \times 10^{-4}$ & Step size for the optimizer; controls how much weights change per update \\
+GRAD\_CLIP & 1.0 & Maximum allowed gradient magnitude to prevent training instability \\
+PATIENCE & 10 & Number of epochs to wait for improvement before stopping \\
+BCE\_WEIGHT & 0.5 & Weight given to Binary Cross-Entropy in the combined loss \\
+DICE\_WEIGHT & 0.5 & Weight given to Dice Loss in the combined loss \\
+TRAIN\_RATIO & 0.7 & Fraction of data used for training (70\%) \\
+VAL\_RATIO & 0.2 & Fraction of data used for validation (20\%) \\
+RANDOM\_SEED & 42 & Seed for reproducibility of data splits \\
+DEVICE & auto & Automatically selects GPU if available, otherwise CPU \\
+USE\_AMP & auto & Enables mixed precision training on GPU \\
+USE\_WANDB & True & Enables experiment tracking via Weights \& Biases \\
+BINARY\_THRESH & 0.5 & Threshold for converting predicted probabilities to binary (bone vs.\ no bone) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Model-Specific Configurations}
+
+The system defines separate configuration classes for each combination of model type and dataset. There are \textbf{12 pre-defined configurations} in total:
+
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{6 SwinX2S configurations} (one for each dataset: Femur, Hip, Rib, Verse19, Verse20, CTPelvic)
+    \item \textbf{6 TransVert configurations} (one for each dataset)
+\end{itemize}
+
+\textbf{SwinX2S-specific parameters:}
+\begin{itemize}[leftmargin=2em]
+    \item \texttt{IMG\_SIZE = [64, 128, 128]}: The target 3D volume dimensions [Depth, Height, Width].
+    \item \texttt{FEATURE\_SIZE = 48}: Base number of feature channels in the network.
+    \item \texttt{DEPTHS = (2, 2, 2, 2)}: Number of transformer blocks at each resolution level.
+    \item \texttt{NUM\_HEADS = (2, 4, 6, 8)}: Number of attention heads at each level.
+    \item \texttt{WINDOW\_SIZE = (8, 8)}: Size of the local attention window in the Swin Transformer.
+    \item \texttt{FUSION\_DEPTHS = (2, 2, 2, 2, 2, 2)}: Number of cross-attention layers for fusing the two views.
+\end{itemize}
+
+\textbf{TransVert-specific parameters:}
+\begin{itemize}[leftmargin=2em]
+    \item \texttt{IMG\_SIZE = [256, 256]}: The 2D input image dimensions [Height, Width].
+    \item \texttt{MID\_CHANNELS = 32}: Number of intermediate feature channels.
+    \item \texttt{INTERMEDIATE\_DEPTH = 16}: Target depth of the intermediate 3D volume.
+\end{itemize}
+
+\subsection{Configuration Registry}
+
+All configurations are stored in a dictionary called \texttt{CONFIG\_REGISTRY}. Users select a configuration by its string name (e.g., \texttt{swinx2s\_femur} or \texttt{transvert\_hip}). This registry pattern makes it trivial to add new configurations without modifying any other code.
+
+\subsection{Command-Line Argument Parser}
+
+The argument parser allows overriding any configuration parameter from the command line when launching training. Supported overrides include:
+
+\begin{itemize}[leftmargin=2em]
+    \item \texttt{--config}: Select which configuration to use (required).
+    \item \texttt{--epochs}: Override the number of training epochs.
+    \item \texttt{--batch\_size}: Override the batch size.
+    \item \texttt{--lr}: Override the learning rate.
+    \item \texttt{--save\_dir}: Override the model save directory.
+    \item \texttt{--no\_wandb}: Disable experiment tracking.
+    \item \texttt{--seed}: Override the random seed.
+    \item \texttt{--list\_configs}: Print all available configurations and exit.
+\end{itemize}
+
+% ============================================================
+% SECTION 5: DATASETS
+% ============================================================
+\section{Datasets}
+
+\subsection{Supported Datasets}
+
+The project supports multiple anatomical bone datasets:
+
+\begin{table}[H]
+\centering
+\caption{Supported Datasets}
+\begin{tabular}{l l p{6.5cm}}
+\toprule
+\textbf{Dataset} & \textbf{Source} & \textbf{Description} \\
+\midrule
+Femur & TotalSegmentator & Upper leg bone (thigh bone) \\
+Hip & TotalSegmentator & Pelvic/hip bone structures \\
+Rib & TotalSegmentator & Rib cage bones \\
+Verse19 & VerSe Challenge 2019 & Vertebral (spine) bones \\
+Verse20 & VerSe Challenge 2020 & Vertebral (spine) bones, extended dataset \\
+CTPelvic & CTPelvic1K & Pelvic bone CT scans \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Data Organization}
+
+Each patient's data is stored in a folder named \texttt{p\_XXXX} (e.g., \texttt{p\_0001}) containing:
+
+\begin{itemize}[leftmargin=2em]
+    \item \texttt{x-ray/}: Contains 2D X-ray images in PNG format.
+    \begin{itemize}
+        \item Files with \texttt{ap} in the name: Anterio-Posterior (front-to-back) view.
+        \item Files with \texttt{lat} in the name: Lateral (side) view.
+    \end{itemize}
+    \item \texttt{ct-scan/}: Contains the ground-truth 3D CT volume in NIfTI format (\texttt{.nii.gz}).
+\end{itemize}
+
+\subsection{Data Loading Pipeline (\texttt{BoneDataset})}
+
+The \texttt{BoneDataset} class handles all data loading and preprocessing:
+
+\begin{enumerate}[leftmargin=2em]
+    \item \textbf{Discovery:} Scans the root directory for patient folders matching the pattern \texttt{p\_*}.
+    \item \textbf{Validation:} Ensures each patient has at least one AP X-ray and one CT volume.
+    \item \textbf{X-ray Loading:} Opens each X-ray PNG, converts to grayscale (single channel), converts to a PyTorch tensor, and resizes to the configured 2D image size.
+    \item \textbf{Volume Loading:} Loads the NIfTI CT volume using NiBabel, normalizes voxel intensities to the range $[0, 1]$ using min-max scaling, and resizes the 3D volume to the configured target size using trilinear interpolation.
+    \item \textbf{Missing Lateral View Handling:} If a lateral X-ray is not available, the AP view is duplicated to serve as both inputs. This makes the system robust when only a single view is available.
+\end{enumerate}
+
+\subsection{Custom Collation Function}
+
+The \texttt{collate\_bone} function defines how individual samples are combined into batches. It stacks all X-ray images and volumes into batch tensors and collects patient IDs and file paths for reference.
+
+\subsection{Data Splitting}
+
+The dataset is split into three subsets:
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Training set (70\%):} Used to train the model weights.
+    \item \textbf{Validation set (20\%):} Used to monitor performance and tune hyperparameters.
+    \item \textbf{Test set (10\%):} Held out for final evaluation.
+\end{itemize}
+
+The split is performed using a fixed random seed (42) to ensure reproducibility.
+
+% ============================================================
+% SECTION 6: MODEL ARCHITECTURES
+% ============================================================
+\section{Model Architectures}
+
+The project implements two distinct architectures for 3D bone reconstruction. Both take two 2D X-ray images as input and produce a 3D volumetric output.
+
+\subsection{Model 1: SwinX2S (Swin Transformer based X-ray to 3D Structure)}
+
+SwinX2S is the more complex and powerful architecture. It is inspired by the Swin-UNETR architecture used in medical image segmentation, adapted here for 2D-to-3D reconstruction.
+
+\subsubsection{Overall Architecture}
+
+The SwinX2S architecture consists of four main stages:
+
+\begin{enumerate}[leftmargin=2em]
+    \item \textbf{2D Feature Extraction} using a Swin Transformer backbone.
+    \item \textbf{2D-to-3D Inflation} to lift flat features into volumetric space.
+    \item \textbf{3D Encoding} using UNETR-style encoder blocks.
+    \item \textbf{Cross-View Fusion} via cross-attention between the two views.
+    \item \textbf{3D Decoding} using UNETR-style decoder with skip connections.
+\end{enumerate}
+
+\subsubsection{Swin Transformer (2D Feature Extractor)}
+
+The Swin Transformer is a modern vision transformer that processes images in a hierarchical, window-based fashion. Unlike the original Vision Transformer (ViT) which computes attention across the entire image (very expensive), the Swin Transformer:
+
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Divides the image into non-overlapping windows} (default size: $8 \times 8$) and computes self-attention only within each window. This reduces the computational cost from quadratic to linear with respect to image size.
+    \item \textbf{Shifts the window grid} in alternating layers so that information can flow between adjacent windows. This is the ``shifting'' that gives the Swin Transformer its name.
+    \item \textbf{Builds a hierarchical representation} by progressively merging neighboring patches (\textbf{Patch Merging}), doubling the feature dimensionality while halving the spatial resolution at each stage. This is analogous to how convolutional networks use pooling layers.
+    \item \textbf{Uses relative position bias} in the attention computation, which helps the model understand the spatial relationships between patches without needing explicit absolute position encodings.
+\end{itemize}
+
+The Swin Transformer produces multi-scale feature maps at five resolution levels, providing both fine-grained local detail and high-level global context.
+
+\textbf{Key Components:}
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Patch Embedding:} Splits the input image into $2 \times 2$ patches and projects each patch into a feature vector of size \texttt{feature\_size} (48 by default).
+    \item \textbf{Window Attention:} Multi-head self-attention computed within local windows. Each attention head computes query, key, and value projections, then calculates attention scores with relative position bias.
+    \item \textbf{Shifted Window Attention:} Alternating layers shift the window partition by half the window size, enabling cross-window connections.
+    \item \textbf{MLP (Feed-Forward Network):} A two-layer feed-forward network with GELU activation applied after each attention layer.
+    \item \textbf{DropPath:} Stochastic depth regularization that randomly drops entire transformer blocks during training.
+\end{itemize}
+
+\subsubsection{2D-to-3D Inflation}
+
+After extracting 2D features from each X-ray view, the features must be ``inflated'' into 3D space. This is achieved through learned $1 \times 1 \times 1$ 3D convolutions (\texttt{expand\_} modules) that replicate the 2D feature maps along the depth dimension. The number of depth slices decreases at deeper (lower-resolution) levels:
+
+\begin{itemize}[leftmargin=2em]
+    \item Level 0 (highest resolution): 64 depth slices
+    \item Level 1: 32 depth slices
+    \item Level 2: 16 depth slices
+    \item Level 3: 8 depth slices
+    \item Level 4: 4 depth slices
+    \item Level 5 (bottleneck): 2 depth slices
+\end{itemize}
+
+\subsubsection{3D Encoder}
+
+Six 3D encoder blocks process the inflated features at each resolution level. These blocks are based on MONAI's \texttt{UnetResBlock}, which applies 3D convolutions with batch normalization and residual connections. The residual connections allow gradients to flow more easily during training and help the network learn identity mappings when appropriate.
+
+\subsubsection{Cross-View Fusion (TransFusion)}
+
+The \textbf{TransFusion} module is the key innovation that combines information from both X-ray views. At the bottleneck (deepest level of the network), it performs \textbf{bidirectional cross-attention}:
+
+\begin{itemize}[leftmargin=2em]
+    \item View A's queries attend to View B's keys and values, producing a fused representation for View A.
+    \item View B's queries attend to View A's keys and values, producing a fused representation for View B.
+\end{itemize}
+
+This cross-attention mechanism allows each view to selectively gather relevant information from the other view. For example, depth information visible only in the lateral view can be transferred to enrich the anteroposterior view's understanding, and vice versa.
+
+The TransFusion module consists of multiple stacked cross-attention blocks (default: 2 layers), each with learned positional embeddings and layer normalization.
+
+\subsubsection{3D Decoder}
+
+The decoder mirrors the encoder structure and progressively upsamples back to the original resolution:
+
+\begin{itemize}[leftmargin=2em]
+    \item Five decoder blocks, each performing $2\times$ upsampling via transposed 3D convolution.
+    \item \textbf{Skip connections} concatenate encoder features with decoder features at each level, preserving fine-grained spatial detail.
+    \item A final output block produces a single-channel 3D volume.
+\end{itemize}
+
+\subsubsection{View Fusion at Output}
+
+Both decoded views produce separate 3D reconstructions. These are concatenated along the channel dimension and passed through a $1 \times 1 \times 1$ 3D convolution to produce the final output volume.
+
+% TikZ Diagram for SwinX2S
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    node distance=0.8cm and 1.5cm,
+    block/.style={rectangle, draw, fill=blue!15, text width=3cm, minimum height=0.8cm, text centered, rounded corners, font=\small},
+    fusion/.style={rectangle, draw, fill=red!20, text width=3cm, minimum height=0.8cm, text centered, rounded corners, font=\small},
+    io/.style={rectangle, draw, fill=green!15, text width=2.5cm, minimum height=0.8cm, text centered, rounded corners, font=\small},
+    arrow/.style={-{Stealth[length=2mm]}, thick}
+]
+    % Inputs
+    \node[io] (xa) {X-ray View A\\(AP)};
+    \node[io, right=4cm of xa] (xb) {X-ray View B\\(Lateral)};
+    
+    % Swin Transformers
+    \node[block, below=of xa] (swin_a) {Swin Transformer\\(2D Features)};
+    \node[block, below=of xb] (swin_b) {Swin Transformer\\(2D Features)};
+    
+    % Inflation
+    \node[block, below=of swin_a] (inf_a) {2D $\rightarrow$ 3D\\Inflation};
+    \node[block, below=of swin_b] (inf_b) {2D $\rightarrow$ 3D\\Inflation};
+    
+    % Encoders
+    \node[block, below=of inf_a] (enc_a) {3D Encoder\\(6 levels)};
+    \node[block, below=of inf_b] (enc_b) {3D Encoder\\(6 levels)};
+    
+    % Cross Attention
+    \node[fusion, below=1.2cm of $(enc_a)!0.5!(enc_b)$] (cross) {Cross-Attention\\(TransFusion)};
+    
+    % Decoders
+    \node[block, below left=1.2cm and 0.5cm of cross] (dec_a) {3D Decoder A\\(Skip Connections)};
+    \node[block, below right=1.2cm and 0.5cm of cross] (dec_b) {3D Decoder B\\(Skip Connections)};
+    
+    % Fusion
+    \node[fusion, below=1.2cm of $(dec_a)!0.5!(dec_b)$] (fuse) {Concatenate +\\$1\times1\times1$ Conv};
+    
+    % Output
+    \node[io, below=of fuse] (out) {3D Volume\\Output};
+    
+    % Arrows
+    \draw[arrow] (xa) -- (swin_a);
+    \draw[arrow] (xb) -- (swin_b);
+    \draw[arrow] (swin_a) -- (inf_a);
+    \draw[arrow] (swin_b) -- (inf_b);
+    \draw[arrow] (inf_a) -- (enc_a);
+    \draw[arrow] (inf_b) -- (enc_b);
+    \draw[arrow] (enc_a) -- (cross);
+    \draw[arrow] (enc_b) -- (cross);
+    \draw[arrow] (cross) -- (dec_a);
+    \draw[arrow] (cross) -- (dec_b);
+    \draw[arrow] (dec_a) -- (fuse);
+    \draw[arrow] (dec_b) -- (fuse);
+    \draw[arrow] (fuse) -- (out);
+    
+    % Skip connection hints
+    \draw[dashed, gray, thick] (enc_a.west) -- +(-0.5,0) |- (dec_a.west);
+    \draw[dashed, gray, thick] (enc_b.east) -- +(0.5,0) |- (dec_b.east);
+    
+\end{tikzpicture}
+\caption{SwinX2S Architecture Overview. Dashed lines indicate skip connections.}
+\end{figure}
+
+\subsection{Model 2: TransVert (Transformer-based Vertebrae Reconstruction)}
+
+TransVert is a simpler, more lightweight architecture designed specifically for vertebrae reconstruction but applicable to other bones.
+
+\subsubsection{Overall Architecture}
+
+TransVert follows a straightforward four-stage pipeline:
+
+\begin{enumerate}[leftmargin=2em]
+    \item \textbf{Encode} each view independently using 3D convolutions.
+    \item \textbf{Expand} the thin 3D features into full 3D volumes.
+    \item \textbf{Fuse} the two expanded volumes by concatenation.
+    \item \textbf{Decode} the fused volume into the final output.
+\end{enumerate}
+
+\subsubsection{Encoders (Sagittal and Coronal)}
+
+Each X-ray view is processed by a dedicated encoder:
+
+\begin{itemize}[leftmargin=2em]
+    \item The 2D input (shape: $[B, C, H, W]$) is first given a trivial depth dimension (shape becomes $[B, C, 1, H, W]$).
+    \item Two 3D convolutional layers with ReLU activation downsample the spatial dimensions by a factor of 4 in height and width, while keeping the depth at 1.
+    \item Output shape: $[B, 32, 1, H/4, W/4]$.
+\end{itemize}
+
+\subsubsection{Volumetric Expander}
+
+The expander progressively inflates the depth dimension from 1 to the target depth (default: 16) using transposed 3D convolutions:
+
+\begin{itemize}[leftmargin=2em]
+    \item Each transposed convolution doubles the depth dimension.
+    \item For a target depth of 16, this requires 4 upsampling steps ($1 \rightarrow 2 \rightarrow 4 \rightarrow 8 \rightarrow 16$).
+    \item A refinement stage with two 3D convolutional layers smooths the expanded features.
+\end{itemize}
+
+\subsubsection{Feature Fusion}
+
+The fusion in TransVert is straightforward concatenation: the two expanded volumes ($[B, 32, D, H', W']$ each) are concatenated along the channel dimension, producing a $[B, 64, D, H', W']$ tensor. This is simpler than SwinX2S's cross-attention but less expressive.
+
+\subsubsection{3D Decoder}
+
+The decoder consists of:
+
+\begin{itemize}[leftmargin=2em]
+    \item Two transposed 3D convolution stages, each doubling all spatial dimensions ($2\times$ upsampling).
+    \item Batch normalization and ReLU activation after each stage.
+    \item A refinement convolution with batch normalization.
+    \item A final convolution producing the single-channel output volume.
+\end{itemize}
+
+% TikZ Diagram for TransVert
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    node distance=0.8cm and 2cm,
+    block/.style={rectangle, draw, fill=orange!15, text width=3cm, minimum height=0.8cm, text centered, rounded corners, font=\small},
+    fusion/.style={rectangle, draw, fill=red!20, text width=3cm, minimum height=0.8cm, text centered, rounded corners, font=\small},
+    io/.style={rectangle, draw, fill=green!15, text width=2.5cm, minimum height=0.8cm, text centered, rounded corners, font=\small},
+    arrow/.style={-{Stealth[length=2mm]}, thick}
+]
+    % Inputs
+    \node[io] (sag) {Sagittal X-ray};
+    \node[io, right=4cm of sag] (cor) {Coronal X-ray};
+    
+    % Encoders
+    \node[block, below=of sag] (enc_s) {Sagittal Encoder\\(3D Conv)};
+    \node[block, below=of cor] (enc_c) {Coronal Encoder\\(3D Conv)};
+    
+    % Expanders
+    \node[block, below=of enc_s] (exp_s) {Volumetric\\Expander};
+    \node[block, below=of enc_c] (exp_c) {Volumetric\\Expander};
+    
+    % Fusion
+    \node[fusion, below=1.2cm of $(exp_s)!0.5!(exp_c)$] (fuse) {Concatenation\\Fusion};
+    
+    % Decoder
+    \node[block, below=of fuse] (dec) {3D Decoder\\(Transposed Conv)};
+    
+    % Output
+    \node[io, below=of dec] (out) {3D Volume\\Output};
+    
+    % Arrows
+    \draw[arrow] (sag) -- (enc_s);
+    \draw[arrow] (cor) -- (enc_c);
+    \draw[arrow] (enc_s) -- (exp_s);
+    \draw[arrow] (enc_c) -- (exp_c);
+    \draw[arrow] (exp_s) -- (fuse);
+    \draw[arrow] (exp_c) -- (fuse);
+    \draw[arrow] (fuse) -- (dec);
+    \draw[arrow] (dec) -- (out);
+    
+\end{tikzpicture}
+\caption{TransVert Architecture Overview.}
+\end{figure}
+
+\subsection{Comparison of the Two Models}
+
+\begin{table}[H]
+\centering
+\caption{SwinX2S vs.\ TransVert Comparison}
+\begin{tabular}{l p{5cm} p{5cm}}
+\toprule
+\textbf{Aspect} & \textbf{SwinX2S} & \textbf{TransVert} \\
+\midrule
+Complexity & High (transformer-based) & Low (CNN-based) \\
+Feature Extraction & Swin Transformer (attention) & Simple 3D convolutions \\
+View Fusion & Cross-attention (TransFusion) & Concatenation \\
+Skip Connections & Yes (UNETR-style) & No \\
+Parameters & Higher ($\sim$millions) & Lower ($\sim$thousands) \\
+Input Size & $128 \times 128$ (2D) $\rightarrow$ $64 \times 128 \times 128$ (3D) & $256 \times 256$ (2D) $\rightarrow$ $64 \times 256 \times 256$ (3D) \\
+Best For & Complex anatomies needing global context & Quick experiments, simpler bones \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================
+% SECTION 7: LOSS FUNCTION
+% ============================================================
+\section{Loss Function}
+
+The project uses a combined \textbf{Dice-BCE Loss} that merges two complementary loss functions:
+
+\subsection{Binary Cross-Entropy (BCE) Loss}
+
+BCE loss measures how well the model's predicted probabilities match the ground truth labels. For each voxel, it computes:
+
+$$\mathcal{L}_{\text{BCE}} = -\frac{1}{N} \sum_{i=1}^{N} \left[ y_i \log(\hat{y}_i) + (1 - y_i) \log(1 - \hat{y}_i) \right]$$
+
+where $y_i$ is the true label (0 or 1) and $\hat{y}_i$ is the predicted probability. BCE penalizes confident incorrect predictions more heavily.
+
+The implementation uses \texttt{binary\_cross\_entropy\_with\_logits}, which applies the sigmoid function internally for numerical stability. This means the model outputs raw scores (logits) rather than probabilities.
+
+\subsection{Dice Loss}
+
+Dice loss is based on the Dice Similarity Coefficient, a popular metric in medical image segmentation. It measures the overlap between the prediction and the ground truth:
+
+$$\mathcal{L}_{\text{Dice}} = 1 - \frac{2 \sum_{i} \hat{y}_i \cdot y_i + \epsilon}{\sum_{i} \hat{y}_i + \sum_{i} y_i + \epsilon}$$
+
+where $\epsilon$ is a small constant to avoid division by zero. Dice loss is particularly useful for segmentation tasks with class imbalance (when bone voxels are much fewer than background voxels), because it focuses on the overlap ratio rather than individual voxel accuracy.
+
+\subsection{Combined Loss}
+
+The final loss is a weighted combination:
+
+$$\mathcal{L}_{\text{total}} = w_{\text{BCE}} \cdot \mathcal{L}_{\text{BCE}} + w_{\text{Dice}} \cdot \mathcal{L}_{\text{Dice}}$$
+
+By default, both weights are set to 0.5, giving equal importance to both loss components. BCE provides stable, voxel-level gradients, while Dice loss ensures the model optimizes for overall structural overlap.
+
+% ============================================================
+% SECTION 8: EVALUATION METRIC
+% ============================================================
+\section{Evaluation Metric: Dice Score}
+
+The primary evaluation metric is the \textbf{Dice Similarity Coefficient} (DSC), computed as:
+
+$$\text{Dice} = \frac{2 |P \cap G|}{|P| + |G|}$$
+
+where $P$ is the set of voxels predicted as bone and $G$ is the set of ground-truth bone voxels. The score ranges from 0 (no overlap) to 1 (perfect overlap).
+
+During evaluation, model outputs (logits) are passed through a sigmoid function and then thresholded at 0.5 to produce binary predictions. The Dice score is computed per sample and averaged across the batch.
+
+% ============================================================
+% SECTION 9: TRAINING PIPELINE
+% ============================================================
+\section{Training Pipeline}
+
+\subsection{Training Loop}
+
+The training process follows a standard deep learning training loop:
+
+\begin{enumerate}[leftmargin=2em]
+    \item \textbf{Forward Pass:} The model receives two X-ray images and produces a predicted 3D volume.
+    \item \textbf{Target Alignment:} The ground-truth CT volume is resized (via trilinear interpolation) to match the model's output dimensions, ensuring the loss can be computed.
+    \item \textbf{Loss Computation:} The Dice-BCE loss is computed between the prediction and the aligned target.
+    \item \textbf{Backward Pass:} Gradients are computed via backpropagation.
+    \item \textbf{Gradient Clipping:} Gradients are clipped to a maximum norm of 1.0 to prevent exploding gradients.
+    \item \textbf{Weight Update:} The Adam optimizer updates the model parameters.
+    \item \textbf{Logging:} Loss values are displayed in the progress bar and optionally logged to W\&B.
+\end{enumerate}
+
+\subsection{Validation Loop}
+
+After each training epoch, the model is evaluated on the validation set:
+
+\begin{enumerate}[leftmargin=2em]
+    \item Gradients are disabled (inference mode) to save memory and computation.
+    \item Validation loss and Dice score are computed for each batch.
+    \item Average metrics are reported for the entire validation set.
+\end{enumerate}
+
+\subsection{Optimizer: Adam}
+
+Adam (Adaptive Moment Estimation) is used as the optimizer. It maintains running averages of both the gradient (first moment) and the squared gradient (second moment) for each parameter, adapting the learning rate individually. This makes it well-suited for training deep networks with sparse gradients.
+
+\subsection{Learning Rate Scheduler: ReduceLROnPlateau}
+
+The learning rate is reduced when training plateaus:
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Monitored metric:} Validation loss.
+    \item \textbf{Reduction factor:} 0.5 (halves the learning rate).
+    \item \textbf{Patience:} 5 epochs (waits 5 epochs without improvement before reducing).
+\end{itemize}
+
+This allows the model to make large steps initially and finer adjustments as it converges.
+
+\subsection{Mixed Precision Training}
+
+When a CUDA-enabled GPU is available, the system automatically enables mixed precision training using PyTorch's AMP (Automatic Mixed Precision):
+
+\begin{itemize}[leftmargin=2em]
+    \item Forward pass computations use 16-bit (half precision) floating-point numbers where safe.
+    \item Backward pass and weight updates use 32-bit (full precision) to maintain numerical stability.
+    \item A \texttt{GradScaler} adjusts gradient magnitudes to prevent underflow in half-precision gradients.
+\end{itemize}
+
+This roughly halves GPU memory usage and can speed up training by $1.5\times$ to $2\times$.
+
+\subsection{Early Stopping}
+
+Training automatically stops if the validation loss does not improve for a configurable number of epochs (default: 10). This prevents overfitting and saves computation time.
+
+\subsection{Checkpointing}
+
+The system saves model checkpoints:
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{Best model:} Whenever the validation loss improves, the complete training state (model weights, optimizer state, scheduler state, epoch number, loss value) is saved.
+    \item \textbf{Minimal best model:} Only the model weights are saved separately as \texttt{best\_model.pth} for easy deployment.
+    \item Checkpoint loading supports resuming training from a previously saved state.
+\end{itemize}
+
+% ============================================================
+% SECTION 10: VISUALIZATION
+% ============================================================
+\section{Visualization}
+
+The project includes three visualization functions using Plotly:
+
+\begin{enumerate}[leftmargin=2em]
+    \item \textbf{render\_swinx2s\_plotly:} Renders a predicted 3D bone volume as an interactive isosurface. The user can rotate, zoom, and explore the 3D reconstruction.
+    
+    \item \textbf{render\_ct\_plotly\_resampled:} Loads a real CT NIfTI file, resamples it to the model's target resolution, and renders it as an interactive 3D isosurface. This provides the ground-truth visualization.
+    
+    \item \textbf{render\_pred\_vs\_ct\_side\_by\_side:} Creates a side-by-side comparison between the model's prediction and the real CT scan, both rendered at the same resolution. This allows direct visual assessment of reconstruction quality.
+\end{enumerate}
+
+All visualizations use isosurface extraction at a configurable intensity threshold (default: 0.5), meaning only voxels above this intensity are rendered as part of the bone surface.
+
+% ============================================================
+% SECTION 11: TESTING
+% ============================================================
+\section{Testing Framework}
+
+The \texttt{model\_test.py} script provides basic sanity checks for both models:
+
+\begin{itemize}[leftmargin=2em]
+    \item Creates each model with default configuration parameters.
+    \item Generates random input tensors of the expected shape.
+    \item Runs a forward pass and verifies the output shape.
+    \item Reports the total number of trainable parameters.
+\end{itemize}
+
+These tests ensure the model architectures are correctly defined and that tensor dimensions propagate as expected through all layers. They do not test training or accuracy.
+
+% ============================================================
+% SECTION 12: MATHEMATICAL FOUNDATIONS
+% ============================================================
+\section{Mathematical Foundations}
+
+\subsection{Self-Attention}
+
+The core operation in the Swin Transformer is scaled dot-product self-attention:
+
+$$\text{Attention}(Q, K, V) = \text{softmax}\left(\frac{QK^T}{\sqrt{d_k}} + B\right) V$$
+
+where:
+\begin{itemize}[leftmargin=2em]
+    \item $Q, K, V$ are the query, key, and value matrices projected from the input.
+    \item $d_k$ is the dimension of each attention head.
+    \item $B$ is the learned relative position bias matrix.
+    \item The softmax normalizes attention scores to sum to 1.
+\end{itemize}
+
+\subsection{Cross-Attention (TransFusion)}
+
+Cross-attention exchanges information between the two views:
+
+$$\text{Out}_A = \text{softmax}\left(\frac{Q_A K_B^T}{\sqrt{d_k}}\right) V_B$$
+$$\text{Out}_B = \text{softmax}\left(\frac{Q_B K_A^T}{\sqrt{d_k}}\right) V_A$$
+
+View A's queries attend to View B's keys/values, and vice versa. This bidirectional exchange is the fundamental mechanism for combining complementary information from orthogonal X-ray views.
+
+\subsection{Min-Max Normalization}
+
+Volume intensity normalization:
+
+$$x_{\text{norm}} = \frac{x - x_{\min}}{x_{\max} - x_{\min} + \epsilon}$$
+
+This maps all voxel values to the range $[0, 1]$, ensuring consistent input scales regardless of the original CT scanner's intensity range.
+
+% ============================================================
+% SECTION 13: SUGGESTIONS
+% ============================================================
+\section{Suggestions for Improvement}
+
+Based on the analysis of the codebase, the following improvements are recommended:
+
+\subsection{Data and Preprocessing}
+
+\begin{enumerate}[leftmargin=2em]
+    \item \textbf{Data Augmentation:} The current pipeline applies no data augmentation. Adding random rotations, flips, elastic deformations, brightness/contrast jittering, and random cropping to the training X-rays and corresponding 3D volumes would significantly improve generalization and reduce overfitting, especially given the limited dataset size.
+    
+    \item \textbf{Dedicated Train/Val/Test Splits:} The CTPelvic dataset already has separate \texttt{train}, \texttt{val}, and \texttt{test} folders, but the code ignores this structure and re-splits the data randomly. The code should respect pre-defined splits when they exist to allow fair comparison with published benchmarks.
+    
+    \item \textbf{Intensity Windowing:} Medical CT scans have meaningful Hounsfield Unit (HU) ranges for different tissues. Applying bone-specific windowing (e.g., HU range 300--1500) before normalization could improve the signal-to-noise ratio for the model.
+    
+    \item \textbf{Non-Isotropic Spacing Handling:} CT scans often have non-isotropic voxel spacing (different resolution along different axes). The current trilinear interpolation during resizing does not account for this, potentially distorting bone shapes. Incorporating voxel spacing metadata from the NIfTI headers would improve geometric accuracy.
+\end{enumerate}
+
+\subsection{Model Architecture}
+
+\begin{enumerate}[leftmargin=2em]
+    \item \textbf{Multi-Level Cross-Attention for SwinX2S:} Currently, cross-attention is only applied at the bottleneck (deepest level). Applying cross-attention at multiple resolution levels would allow the model to fuse information at different spatial scales, potentially improving reconstruction of both coarse shape and fine surface details.
+    
+    \item \textbf{Attention Mechanism for TransVert:} TransVert uses simple concatenation for view fusion, which is relatively primitive. Adding even a lightweight attention mechanism (e.g., squeeze-and-excitation blocks or a small cross-attention module) would allow the model to selectively weight information from each view.
+    
+    \item \textbf{Pre-trained Swin Backbone:} The Swin Transformer is trained from scratch. Using weights pre-trained on ImageNet or, ideally, on medical imaging datasets could dramatically improve convergence speed and final performance, especially with small datasets via transfer learning.
+    
+    \item \textbf{Higher Output Resolution:} The default 3D output size of $64 \times 128 \times 128$ is relatively coarse. Adding optional higher-resolution output heads (e.g., $128 \times 256 \times 256$) with a progressive upsampling strategy could improve reconstruction detail.
+\end{enumerate}
+
+\subsection{Training Procedure}
+
+\begin{enumerate}[leftmargin=2em]
+    \item \textbf{Cosine Annealing Scheduler:} Replace \texttt{ReduceLROnPlateau} with a Cosine Annealing scheduler with warm restarts. Cosine annealing provides smoother learning rate decay and warm restarts can help escape local minima.
+    
+    \item \textbf{Larger Batch Size with Gradient Accumulation:} The current batch size of 1 leads to noisy gradient estimates. Implementing gradient accumulation (e.g., accumulating over 4--8 mini-batches before updating) would simulate a larger effective batch size without increasing memory requirements.
+    
+    \item \textbf{Additional Loss Functions:} Consider adding:
+    \begin{itemize}
+        \item \textbf{Focal Loss:} To handle extreme class imbalance (most voxels are background).
+        \item \textbf{Structural Similarity (SSIM) Loss:} To encourage perceptually similar reconstructions.
+        \item \textbf{Surface Loss:} To penalize distance between predicted and true bone surfaces, improving boundary accuracy.
+    \end{itemize}
+    
+    \item \textbf{Test Set Evaluation:} The current code computes a test set split but never evaluates on it. Adding a post-training evaluation on the test set with comprehensive metrics would provide a final unbiased performance estimate.
+    
+    \item \textbf{K-Fold Cross-Validation:} Given the small dataset sizes, implementing K-fold cross-validation would provide more robust performance estimates and better utilize the limited data.
+\end{enumerate}
+
+\subsection{Code Quality and Infrastructure}
+
+\begin{enumerate}[leftmargin=2em]
+    \item \textbf{Comprehensive Logging:} Add TensorBoard support as a fallback when W\&B is not available. Log sample predictions (e.g., 2D slices of the predicted volume) during validation for visual debugging.
+    
+    \item \textbf{Inference Pipeline:} Create a dedicated inference script that loads a trained model, processes new X-ray images, and outputs the 3D reconstruction for clinical or research use.
+    
+    \item \textbf{Quantitative Evaluation Suite:} Beyond Dice score, implement additional metrics:
+    \begin{itemize}
+        \item Hausdorff Distance (surface accuracy)
+        \item Mean Surface Distance
+        \item Volume Similarity
+        \item Precision and Recall
+    \end{itemize}
+    
+    \item \textbf{Configuration Validation:} Add runtime validation of configuration parameters (e.g., checking that image sizes are divisible by the required factors, that file paths exist, that GPU memory is sufficient).
+    
+    \item \textbf{Distributed Training:} For larger datasets, add support for PyTorch's DistributedDataParallel to train across multiple GPUs, reducing total training time.
+    
+    \item \textbf{ONNX/TorchScript Export:} Add model export functionality for deployment in production environments or integration with medical imaging software.
+    
+    \item \textbf{Unit Tests:} Expand the testing framework to include gradient flow checks, loss function correctness tests, and dataset loading validation.
+\end{enumerate}
+
+\subsection{Clinical and Research Considerations}
+
+\begin{enumerate}[leftmargin=2em]
+    \item \textbf{Uncertainty Estimation:} Implement Monte Carlo Dropout or ensemble methods to provide uncertainty maps alongside the 3D reconstruction. This would indicate regions where the model is less confident, crucial for clinical decision-making.
+    
+    \item \textbf{Anatomical Priors:} Incorporate statistical shape models or anatomical atlases as priors to constrain the reconstruction to plausible bone shapes, reducing unrealistic artifacts.
+    
+    \item \textbf{Multi-Class Segmentation:} Extend the model to distinguish different bone types or tissues (cortical bone, trabecular bone, cartilage) rather than producing a single binary mask.
+\end{enumerate}
+
+% ============================================================
+% SECTION 14: CONCLUSION
+% ============================================================
+\section{Conclusion}
+
+This project provides a well-structured, modular deep learning pipeline for reconstructing 3D bone volumes from 2D X-ray images. It offers two complementary architectures---SwinX2S for high-quality reconstruction using state-of-the-art transformer mechanisms, and TransVert for lightweight, quick experimentation. The configuration system is flexible and extensible, the training pipeline includes all essential features (mixed precision, early stopping, checkpointing, experiment tracking), and the visualization tools enable intuitive assessment of results.
+
+The primary areas for improvement lie in data augmentation, multi-level cross-attention, pre-trained backbones, and more comprehensive evaluation metrics. Addressing these suggestions would significantly enhance both the performance and clinical applicability of the system.
+
+% ============================================================
+% APPENDIX
+% ============================================================
+\appendix
+\section{Complete Library Reference}
+
+\begin{longtable}{>{\ttfamily}l l p{6.5cm}}
+\caption{Complete List of Libraries and Their Roles} \\
+\toprule
+\normalfont\textbf{Library} & \textbf{Version} & \textbf{Role in Project} \\
+\midrule
+\endfirsthead
+\toprule
+\normalfont\textbf{Library} & \textbf{Version} & \textbf{Role in Project} \\
+\midrule
+\endhead
+torch & $\geq$ 2.0.0 & Core deep learning framework, tensor operations, GPU support \\
+torchvision & $\geq$ 0.15.0 & Image transforms (resize, grayscale, to-tensor) \\
+nibabel & $\geq$ 5.0.0 & Reading NIfTI (.nii.gz) 3D medical volumes \\
+monai & $\geq$ 1.2.0 & Medical imaging neural network building blocks \\
+tqdm & $\geq$ 4.65.0 & Terminal progress bars during training \\
+wandb & $\geq$ 0.15.0 & Experiment tracking and visualization dashboard \\
+timm & $\geq$ 0.9.0 & DropPath, weight initialization, utility functions \\
+matplotlib & $\geq$ 3.7.0 & 2D plotting (auxiliary) \\
+plotly & $\geq$ 5.14.0 & Interactive 3D isosurface visualization \\
+scipy & $\geq$ 1.10.0 & Scientific computing utilities \\
+numpy & $\geq$ 1.24.0 & Numerical array operations, data processing \\
+Pillow & $\geq$ 9.5.0 & Loading and processing 2D PNG X-ray images \\
+\bottomrule
+\end{longtable}
+
+\section{Configuration Names Quick Reference}
+
+\begin{table}[H]
+\centering
+\caption{All Available Configuration Names}
+\begin{tabular}{l l l}
+\toprule
+\textbf{Config Name} & \textbf{Model} & \textbf{Dataset} \\
+\midrule
+swinx2s\_femur & SwinX2S & TotalSegmentator Femur \\
+swinx2s\_hip & SwinX2S & TotalSegmentator Hip \\
+swinx2s\_rib & SwinX2S & TotalSegmentator Rib \\
+swinx2s\_verse19 & SwinX2S & VerSe 2019 \\
+swinx2s\_verse20 & SwinX2S & VerSe 2020 \\
+swinx2s\_ctpelvic & SwinX2S & CTPelvic1K \\
+transvert\_femur & TransVert & TotalSegmentator Femur \\
+transvert\_hip & TransVert & TotalSegmentator Hip \\
+transvert\_rib & TransVert & TotalSegmentator Rib \\
+transvert\_verse19 & TransVert & VerSe 2019 \\
+transvert\_verse20 & TransVert & VerSe 2020 \\
+transvert\_ctpelvic & TransVert & CTPelvic1K \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}
